@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07142b">
+<title>Snowletter · 寄一场雪</title>
+<style>
+*{box-sizing:border-box}html,body,main{margin:0;width:100%;height:100%;overflow:hidden;background:#061228}main{position:relative;height:100svh}canvas{display:block;width:100%;height:100%}
+nav{position:absolute;right:max(3.3vw,env(safe-area-inset-right));top:max(3.8vh,env(safe-area-inset-top));display:flex;gap:.42rem}nav a{text-decoration:none}nav a,button{border:1px solid #97b1d75e;background:#0919329e;color:#e3e9f3;border-radius:22px;font:12px/1.15 Georgia,serif;padding:.44em .93em;cursor:pointer}nav a:hover,nav a:focus-visible,button:hover,button:focus-visible,button[aria-pressed=true]{background:#273850;color:#fff3d8;border-color:#e0cda8}
+.greeting{position:absolute;pointer-events:none;right:4.3%;bottom:4.6%;text-align:right;color:#fffaee;text-shadow:0 0 15px #95abd0,0 1px 5px #152038}.greeting h1{font:clamp(44px,5.8vw,115px)/.94 "Edwardian Script ITC","Kunstler Script","Snell Roundhand","Apple Chancery","URW Chancery L",cursive;margin:0;font-weight:400}.greeting p{font:10px/1.4 Georgia,serif;letter-spacing:.48em;margin:10px 0 0;color:#c3cfe1}
+@media(max-aspect-ratio:4/5){.greeting{right:0;width:100%;text-align:center;bottom:5.2%}.greeting h1{font-size:clamp(51px,13vw,85px)}.greeting p{margin-top:7px}nav{top:18px;right:16px}}
+</style>
+<main><canvas id="scene" role="img" aria-label="A 3D silver fir in blue twilight, spinning about its base. Gold and blue baubles, three spiralling ribbons of light, a 3D pink particle heart topper, and snowflakes drifting in the night."></canvas>
+<nav aria-label="Animation"><button id="replay">↻ Replay</button><button id="snow" aria-pressed="false" aria-label="Heavier snowfall">Snow +</button></nav>
+<div class="greeting"><h1>Merry Christmas</h1><p>圣诞快乐 · 2026</p></div></main>
+<script>
+'use strict';
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+const TAU=Math.PI*2,clamp=x=>Math.max(0,Math.min(1,x)),sm=x=>(x=clamp(x),x*x*(3-2*x));
+let state=82361;function random(){state=(1664525*state+1013904223)>>>0;return state/4294967296}
+const between=(a,b)=>a+random()*(b-a),pick=a=>a[Math.floor(random()*a.length)],gauss=()=>random()+random()+random()-1.5;
+const rgba=(r,g,b,a)=>'rgba('+r+','+g+','+b+','+Math.max(0,a)+')';
+function surface(w,h){const e=document.createElement('canvas');e.width=Math.ceil(w);e.height=Math.ceil(h);return e}
+function wash(c,x,y,r,stops,rx=1,ry=1){
+ c.save();c.translate(x,y);c.scale(rx,ry);const g=c.createRadialGradient(0,0,0,0,0,r);for(const [k,col] of stops)g.addColorStop(k,col);c.fillStyle=g;c.fillRect(-r,-r,2*r,2*r);c.restore();
+}
+function path(c,pts,col,width=1,close=false){c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));if(close)c.closePath();if(col){c.strokeStyle=col;c.lineWidth=width;c.stroke()}}
+function flare(c,x,y,r,col){c.save();c.translate(x,y);c.fillStyle=col;c.beginPath();c.moveTo(0,-r);c.quadraticCurveTo(r*.06,-r*.08,r*.72,0);c.quadraticCurveTo(r*.07,r*.06,0,r);c.quadraticCurveTo(-r*.05,r*.08,-r*.72,0);c.quadraticCurveTo(-r*.06,-r*.07,0,-r);c.fill();c.restore()}
+
+const crownY=104,foot=545;
+
+// ================= 3D TREE GEOMETRY =================
+const branches=[];
+const needleSegs=[];
+const glints=[];
+const needles=['#edf7ff','#b9d6f2','#e0e5fb','#a7b9db','#fff8ed','#c9e0eb','#a0c1dc'];
+
+for(let tier=0;tier<26;tier++){
+ const u=(tier+.3)/26,half=8+171*u**.94,y=crownY+u*(foot-crownY-28),n=12+Math.floor(u*8);
+ for(let j=0;j<n;j++){
+  const a=j/n*TAU+tier*2.399+between(-.10,.10),radius=half*between(.72,1.08);
+  const z=Math.sin(a)*radius,x=Math.cos(a)*radius;
+  const arm={x,y,z,radius,drop:between(11,27)+u*17,shade:Math.sin(a)*.5+.5,pts:[]};
+  const num=Math.ceil(12+radius*.37);
+  for(let k=0;k<num;k++){
+   const f=between(.09,1),len=between(3,9)*(1.2-.44*f)*(1+.28*u),s=random()<.5?-1:1;
+   const px=x*f+gauss()*3.2,py=y+arm.drop*(f**.83)-11*f**3+gauss()*2.9,pz=z*f;
+   const dirX=Math.cos(a)*len*(.2+random()*.6)+s*len*.5;
+   const dirY=-len*between(.48,1.15);
+   const dirZ=Math.sin(a)*len*(.2+random()*.6);
+   arm.pts.push({f,px,py,pz,dirX,dirY,dirZ,h:random(),w:between(.35,.9),col:pick(needles)});
+   if(random()<.008)glints.push({x:px+dirX,y:py+dirY,z:pz+dirZ,r:between(.9,3.1),phase:between(0,TAU),spd:between(.75,1.8)});
+  }
+  branches.push(arm);
+ }
+}
+
+// growth timing
+for(const b of branches){
+ const height=(foot-b.y)/(foot-crownY);
+ b.birth=.85+height*1.95+between(0,2.25)+.54*Math.sin(b.y*.04+b.x*.016);
+ b.duration=between(.83,1.63);
+}
+// flatten needles into time-ordered segments
+for(const b of branches){
+ for(const n of b.pts){
+  const reach=b.birth+b.duration*n.f, bud=reach+.09+n.h*.2;
+  const alpha=(.28+.57*b.shade)*(.57+.43*n.h);
+  const mx=n.px+n.dirX*.46, my=n.py+n.dirY*.46, mz=n.pz+n.dirZ*.46;
+  needleSegs.push({x:n.px,y:n.py,z:n.pz,dx:n.dirX*.46,dy:n.dirY*.46,dz:n.dirZ*.46,col:n.col,w:n.w,alpha,bud:bud});
+  needleSegs.push({x:mx,y:my,z:mz,dx:n.dirX*.54,dy:n.dirY*.54,dz:n.dirZ*.54,col:n.col,w:n.w,alpha,bud:bud+.13});
+ }
+}
+needleSegs.sort((a,b)=>a.bud-b.bud);
+
+// baubles (3D)
+const baubles=[];
+for(let j=0;j<71;j++){
+ const u=Math.sqrt(between(.005,.97)),a=between(-.23,Math.PI+.23),rad=(9+164*u)*between(.75,1.01);
+ baubles.push({x:Math.cos(a)*rad,y:crownY+u*(foot-crownY-30),z:Math.sin(a)*rad,
+  r:between(2.4,5.4)*(.68+.68*u),tone:pick(['gold','gold','ice','ice','pearl','steel','violet']),
+  appear:4.3+between(0,1.85)});
+}
+const metal={gold:['#fff9cb','#efcd83','#ad8046','#5f4f41'],ice:['#fff','#d6e9fb','#7799bd','#354966'],pearl:['#fff9ef','#f3e7d5','#a7a8ad','#5a6372'],steel:['#dedffb','#7498c2','#334c75','#182539'],violet:['#ffefff','#c6a6cf','#846b98','#383a58']};
+function ball(c,x,y,r,tone,op){
+ const p=metal[tone];c.globalAlpha=op;
+ path(c,[[x,y-r*2],[x,y-r]],'#97a9bc',.55);c.fillStyle='#bdad88';c.fillRect(x-r*.25,y-r-1.3,r*.5,1.7);
+ const g=c.createRadialGradient(x-r*.39,y-r*.43,.12,x+r*.12,y+r*.15,r*1.15);
+ [0,.25,.73,.92,1].forEach((s,i)=>g.addColorStop(s,[p[0],p[1],p[2],p[3],p[2]][i]));
+ c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,TAU);c.fill();
+ c.fillStyle='#ffffffdf';c.beginPath();c.ellipse(x-r*.31,y-r*.46,r*.22,r*.12,-.5,0,TAU);c.fill();
+ c.globalAlpha=1;
+}
+
+// ribbons (3D)
+const wire=[];
+const strandCfg=[
+ {turns:4.15,phase:-.62,scale:1,    gold:false, pink:false},
+ {turns:4.8, phase: 1.95,scale:1.04, gold:true,  pink:false},
+ {turns:4.55,phase: 3.35,scale:1.02, gold:false, pink:true }
+];
+for(const cfg of strandCfg){
+ const points=[];
+ for(let i=0;i<=690;i++){
+  const u=i/690,a=u*TAU*cfg.turns+cfg.phase,r=(5+186*u**.9)*cfg.scale;
+  points.push({x:Math.cos(a)*r,y:crownY-6+u*426,z:r*Math.sin(a),u});
+ }
+ wire.push(points);
+}
+
+// ================= 3D HEART (粒子云, 镂空, 呼吸) =================
+const HEART_SCALE = 7.0 * 1.5;
+const heartParticles=[];
+(function buildHeart(){
+ const cy=86;
+ for(let i=0;i<620;i++){ // 更多粒子
+  const t=between(0,TAU);
+  const hx=16*Math.sin(t)**3;
+  const hy=13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+  const shrink=between(.20,1);
+  const X=hx*shrink*(HEART_SCALE/16);
+  const Y=-hy*shrink*(HEART_SCALE/16);
+  const shell=(i%2===0)?1:-1;
+  const depth = (1-shrink)*0.7 + 0.3;
+  const Z = shell * (2.0 + between(0,1.5)) * depth;
+  heartParticles.push({x:X, y:Y+cy, z:Z, r:between(.5,1.6), tw:between(0,TAU), spd:between(1.4,3.0)});
+ }
+})();
+
+// ================= state / setup =================
+const snowflakes=[],bursts=[];
+for(let i=0;i<220;i++)snowflakes.push({x:random(),y:random(),d:random(),p:between(0,TAU),rot:between(0,TAU),spin:between(-.5,.5)});
+for(let i=0;i<3;i++){const sparks=[];for(let n=0;n<105;n++){const a=between(0,TAU),z=between(-1,1),r=Math.sqrt(1-z*z);sparks.push([Math.cos(a)*r,Math.sin(a)*r,random()])}bursts.push(sparks)}
+
+let W,H,S,X,Y,back,compact,many=false,start=performance.now(),raf,manual=false;
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+
+function setup(){
+ W=canvas.clientWidth;H=canvas.clientHeight;const d=Math.min(devicePixelRatio||1,1.7);
+ canvas.width=Math.round(W*d);canvas.height=Math.round(H*d);
+ compact=W/H<.8;
+ S=compact?Math.min(W/450,H/742):Math.min(W/950,H/640);
+ X=W*(compact?.50:.55);Y=(H-S*640)*(compact?.39:.5)+(compact?-8:0);
+ back=surface(canvas.width,canvas.height);const c=back.getContext('2d');
+ c.scale(canvas.width/W,canvas.height/H);state=90212;
+ const sky=c.createLinearGradient(0,0,0,H);
+ sky.addColorStop(0,'#02050d');sky.addColorStop(.42,'#050c19');sky.addColorStop(.8,'#0a1526');sky.addColorStop(1,'#060d19');
+ c.fillStyle=sky;c.fillRect(0,0,W,H);
+ wash(c,X,Y+S*510,360*S,[[0,'#50729a99'],[.38,'#354f726e'],[.75,'#1c314838'],[1,'#192d4400']],1.52,.74);
+ for(let i=0;i<2100;i++){const x=random()*W,y=random()*H;c.fillStyle=rgba(184,216,255,between(.055,.39));const r=between(.3,1.6)*S;c.fillRect(x,y,r,r)}
+ for(let i=0;i<50;i++){const x=random()*W,y=random()*H,rad=between(1,9)*S;wash(c,x,y,rad,[[0,'#bdcffe0e'],[.80,'#cfdef015'],[.94,'#c8d7f01b'],[1,'#bcd3ff00']])}
+ c.translate(X,Y);c.scale(S,S);
+ wash(c,0,552,265,[[0,'#cbdbea94'],[.34,'#8eaac36c'],[.69,'#7189a52a'],[1,'#698db100']],1,.25);
+ for(let i=0;i<3800;i++){const x=gauss()*180,y=554+gauss()*(24+Math.abs(x)*.03),r=between(.25,1.4);
+  c.fillStyle=rgba(202,221,243,between(.04,.4)*Math.exp(-Math.abs(x)/200));c.fillRect(x,y,r*1.8,r*.75)}
+}
+
+// snow sprite
+let snowSprite=null;
+function makeSnowSprite(){
+ const size=128,c=surface(size,size),g=c.getContext('2d');
+ const R=size*0.44;g.translate(size/2,size/2);g.lineCap='round';g.strokeStyle='#ffffff';
+ for(let i=0;i<6;i++){
+  g.save();g.rotate(i*Math.PI/3);
+  g.lineWidth=5.2;g.beginPath();g.moveTo(0,0);g.lineTo(0,-R);g.stroke();
+  g.lineWidth=3.2;
+  for(const s of [-1,1]){g.beginPath();g.moveTo(0,-R*0.62);g.lineTo(s*R*0.26,-R*0.86);g.stroke()}
+  g.beginPath();g.moveTo(0,-R);g.lineTo(2.2,-R-2.5);g.lineTo(0,-R-4);g.lineTo(-2.2,-R-2.5);g.closePath();g.fillStyle='#fff';g.fill();
+  g.restore();
+ }
+ g.beginPath();
+ for(let i=0;i<6;i++){const a=-Math.PI/2+i*Math.PI/3,r=R*0.12;i?g.lineTo(Math.cos(a)*r,Math.sin(a)*r):g.moveTo(Math.cos(a)*r,Math.sin(a)*r)}
+ g.closePath();g.fillStyle='#ffffff';g.fill();
+ snowSprite=c;
+}
+
+// code sheet
+const score=[
+ 'function growFir(seed) {','  const fir = root(seed);','  for (const bud of fir) {','    branch(bud).open();','  }','  return fir;','}','','',
+ 'const frost = new Frost();','for (const tip of needles) {','  frost.settle(tip, {','    tint: "moon silver",','    weight: 0.08','  });','}','','',
+ 'function windLights(fir) {','  const silk = spiral(fir);','  silk.wind("ice blue");','  silk.wind("pale gold");','  silk.wind("rose pink");','}','','',
+ 'const snow = field("night");','snow.drift({','  wind: 0.12,','  depth: "far to near"','});','snow.reflect(theHeart);','',''
+];
+let codeSheet,codeLeft,codeTop,codeWidth,codeHeight,leading,cycle;
+function setCode(){
+ codeLeft=W*(compact?.037:.065);codeTop=H*(compact?.12:.165);
+ codeWidth=W*(compact?.43:.365);codeHeight=H*(compact?.37:.59);
+ const font=compact?9.2:Math.max(11,Math.min(15,W*.0115));
+ leading=Math.round(font*1.55);cycle=score.length*leading;
+ const dpi=canvas.width/W;codeSheet=surface(codeWidth*dpi,cycle*dpi);
+ const c=codeSheet.getContext('2d');c.scale(dpi,dpi);c.font=font+'px Consolas, monospace';c.textBaseline='top';
+ for(const [i,line] of score.entries()){
+  let x=0;
+  for(const token of line.match(/"[^"]*"|[a-zA-Z]+|[^a-zA-Z"]+/g)||[]){
+   c.fillStyle=token[0]==='"'?'#d0bd9c':/^(const|for|function|return|of|new)$/.test(token)?'#d9a9ce':'#a0b4d0';
+   c.fillText(token,x,i*leading);x+=c.measureText(token).width;
+  }
+ }
+ c.globalCompositeOperation='destination-in';
+ const fade=c.createLinearGradient(codeWidth*.72,0,codeWidth,0);
+ fade.addColorStop(0,'white');fade.addColorStop(1,'transparent');
+ c.fillStyle=fade;c.fillRect(0,0,codeWidth,cycle);
+}
+function drawCode(t){
+ const offset=(leading*2+t*leading/4.6)%cycle;
+ ctx.save();ctx.translate(codeLeft,codeTop);
+ for(let y=0;y<codeHeight;){
+  const src=(offset+y)%cycle,row=src%leading,span=Math.min(leading-row,codeHeight-y,cycle-src);
+  if(span<.00001){y+=.001;continue}
+  const mid=y+span/2;
+  ctx.globalAlpha=.28*sm(mid/(leading*2.5))*sm((codeHeight-mid)/(leading*2.5));
+  ctx.drawImage(codeSheet,0,src/cycle*codeSheet.height,codeSheet.width,span/cycle*codeSheet.height,0,y,codeWidth,span);
+  y+=span;
+ }
+ ctx.restore();
+}
+
+// spin（旋转轴隐藏——不绘制trunk即可）
+const ROT_START=11.0, ROT_SPEED=0.30;
+const spinAngle=t=>t<=ROT_START?0:ROT_SPEED*(t-ROT_START);
+
+function spinPoint(x,y,z,ang){
+ const c=Math.cos(ang),s=Math.sin(ang);
+ return {x:x*c+z*s, y, z:-x*s+z*c};
+}
+
+// ribbon drawing
+function drawRibbon(strand,progress,ang,front){
+ const cfg=strandCfg[strand];
+ const op=front?1:.35;
+ const layers=cfg.pink
+  ? [[3,'rgba(255,168,208,.16)'],[1,'rgba(255,196,224,.76)'],[.4,'#fff0f6']]
+  : cfg.gold
+  ? [[3,'rgba(240,195,132,.15)'],[1,'rgba(249,216,163,.74)'],[.4,'#fff1c5']]
+  : [[12,'rgba(128,187,255,.048)'],[7,'rgba(149,201,255,.12)'],[3.3,'rgba(179,225,255,.64)'],[1.4,'#efffff']];
+ const segments=[];let chain=[];
+ const push=()=>{if(chain.length>1)segments.push(chain);chain=[]};
+ for(const p of wire[strand]){
+  if(p.u<1-progress)continue;
+  const sp=spinPoint(p.x,p.y,p.z,ang);
+  if((sp.z>=0)===front)chain.push([sp.x,sp.y]);else push();
+ }
+ push();
+ ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+ for(const seg of segments)
+  for(const [w,col] of layers){ctx.globalAlpha=op;path(ctx,seg,col,w)}
+ ctx.globalAlpha=1;
+ const dotCol=cfg.pink?'#fff0f6':cfg.gold?'#ffeabc':'#f2ffff';
+ for(const seg of segments)for(let j=2;j<seg.length;j+=7){const p=seg[j];ctx.fillStyle=dotCol;ctx.fillRect(p[0]-.5,p[1]-.6,1.15,1.2)}
+ ctx.restore();
+}
+
+// needle drawing
+function drawNeedles(t,ang){
+ const segs=[];
+ for(const s of needleSegs){
+  if(s.bud>t)continue;
+  const p=spinPoint(s.x,s.y,s.z,ang);
+  const p2=spinPoint(s.x+s.dx,s.y+s.dy,s.z+s.dz,ang);
+  segs.push({x1:p.x,y1:p.y,z1:p.z,x2:p2.x,y2:p2.y,col:s.col,w:s.w,alpha:s.alpha});
+ }
+ segs.sort((a,b)=>a.z1-b.z1);
+ ctx.lineCap='round';
+ const groups=new Map();
+ for(const s of segs){
+  const key=s.col+'|'+s.w;
+  if(!groups.has(key))groups.set(key,{col:s.col,w:s.w,items:[]});
+  groups.get(key).items.push(s);
+ }
+ for(const g of groups.values()){
+  ctx.strokeStyle=g.col;ctx.lineWidth=g.w;
+  ctx.beginPath();
+  for(const s of g.items){ctx.moveTo(s.x1,s.y1);ctx.lineTo(s.x2,s.y2)}
+  ctx.stroke();
+ }
+}
+
+// ❌ 移除 drawTrunk（不再绘制旋转轴）
+
+// 3D heart —— 粒子云，内部镂空，粉色渐变，呼吸脉动
+function drawHeart(ang,t,appear){
+ // 心跳脉动缩放（深呼吸）
+ const beat = 1 + 0.09 * Math.sin(t * 2.3) + 0.03 * Math.sin(t * 5.7);
+ // 粒子云整体微光
+ const g=spinPoint(0,86,0,ang);
+ ctx.globalAlpha=appear*0.75;
+ wash(ctx,g.x,g.y,82*beat,[[0,'#ffeef6d0'],[.4,'#fec8dd80'],[.8,'#f18fbf20'],[1,'#f18fbf00']]);
+ ctx.globalAlpha=1;
+
+ // 粒子投影 + 呼吸缩放 + 深度排序
+ const pts=heartParticles.map(p=>{
+  const sp=spinPoint(p.x, p.y, p.z, ang);
+  // 让心形整体略膨胀/收缩，粒子跟随
+  const sx = sp.x * beat;
+  const sy = 86 + (sp.y - 86) * beat; // 保持中心86不变，上下膨胀
+  return {sx, sy, sz:sp.z, r:p.r, tw:p.tw, spd:p.spd};
+ }).sort((a,b)=>a.sz-b.sz);
+
+ for(const p of pts){
+  // 粒子闪烁：柔和闪烁
+  const tw = 0.5 + 0.5 * Math.sin(t * p.spd + p.tw);
+  // 深度决定透明度和颜色（前亮后暗，粉色渐变）
+  const depth = 0.45 + 0.55 * ((p.sz + 3) / 6);
+  const alpha = appear * tw * depth * 0.85;
+  // 颜色：靠前的偏浅粉，靠后的偏玫红，形成渐变
+  const front = p.sz >= 0;
+  const r = front ? 255 : 230;
+  const g = front ? 210 : 150;
+  const b = front ? 235 : 180;
+  ctx.fillStyle = `rgba(${r},${g},${b},${alpha})`;
+  const radius = p.r * (front ? 1.0 : 0.78) * (0.9 + 0.2 * Math.sin(t * 3 + p.tw));
+  ctx.beginPath();
+  ctx.arc(p.sx, p.sy, radius, 0, TAU);
+  ctx.fill();
+ }
+ ctx.globalAlpha=1;
+}
+
+// couriers
+function couriers(t,ang){
+ for(const j of jets){
+  const b=j.branch,age=t-b.birth;
+  if(age<-j.travel||age>b.duration+.22)continue;
+  let x,y,alpha;
+  if(age<0){
+   const f=sm(1+age/j.travel);
+   const root=spinPoint(0,b.y,0,ang);
+   const row=Math.max(1,Math.floor(codeHeight/leading)-4);
+   const sourceX=(codeLeft+codeWidth*(.1+.43*j.lane)-X)/S;
+   const sourceY=(codeTop+(2+j.row%row)*leading-((leading*2+(b.birth-j.travel)*leading/4.6)%leading)-Y)/S;
+   x=sourceX+(root.x-sourceX)*f;
+   y=sourceY+(root.y-sourceY)*f-30*Math.sin(Math.PI*f);
+   alpha=sm((age+j.travel)/.22);
+  }else{
+   const f=clamp(age/b.duration);
+   const p=spinPoint(b.x*f,b.y+b.drop*f**.83-11*f**3,b.z*f,ang);
+   x=p.x;y=p.y;alpha=1-sm((age-b.duration)/.22);
+  }
+  ctx.globalAlpha=.85*alpha;flare(ctx,x,y,2.1,'#e6f3ff');
+ }
+ ctx.globalAlpha=1;
+}
+
+const jets=[];
+const chosen=branches.filter((b,i)=>i%19===0&&Math.abs(b.x)>6);
+for(const [i,branch] of chosen.entries())jets.push({branch,row:i*5,lane:between(0,1),travel:between(.68,1.1)});
+
+// ================= MAIN DRAW =================
+function draw(ms){
+ const t=motion.matches&&!manual?12:(ms-start)/1000,clock=t;
+ ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.drawImage(back,0,0);
+ ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
+ drawCode(t);
+ ctx.save();ctx.translate(X,Y);ctx.scale(S,S);
+
+ // fireworks
+ const fireworks=compact?[[-150,166,29],[160,270,36],[-132,364,21]]:[[-257,96,41],[Math.min(447,(W-X)/S-58),191,51],[-368,280,33]];
+ for(let k=0;k<3;k++){
+  const [x,y,r]=fireworks[k],u=(t*.12+k*.37+.15)%1;if(u>.88)continue;
+  for(const [dx,dy,h] of bursts[k]){
+   const rad=r*(.22+.9*Math.sin(u*1.3))*(.94+.09*h),px=x+dx*rad,py=y+dy*rad+12*u*u;
+   ctx.fillStyle=rgba(204,219,255,Math.sin(u/.88*Math.PI)*(.2+.6*h));
+   ctx.fillRect(px,py,.65+h,.7+h);
+   if(h>.65)path(ctx,[[px-dx*2,py-dy*2],[px,py]],'#d9e7ff48',.55);
+  }
+ }
+
+ const ang=spinAngle(t);
+ const progress=[sm((t-6.05)/3.2),sm((t-6.57)/3.2),sm((t-5.55)/3.4)];
+
+ // ribbons back
+ for(let i=0;i<3;i++) if(progress[i]>0) drawRibbon(i,progress[i],ang,false);
+
+ // ❌ 不再调用 drawTrunk(ang) —— 移除旋转轴视觉
+
+ // needles
+ drawNeedles(t,ang);
+
+ // baubles
+ const vis=[];
+ for(const b of baubles){
+  const op=sm((t-b.appear)/.78);if(op<=0)continue;
+  const sp=spinPoint(b.x,b.y,b.z,ang);
+  vis.push({x:sp.x,y:sp.y,z:sp.z,r:b.r*(1+sp.z*0.002),tone:b.tone,op});
+ }
+ vis.sort((a,b)=>a.z-b.z);
+ for(const b of vis)ball(ctx,b.x,b.y,b.r,b.tone,b.op*((b.z>=0)?1:.72));
+
+ // glints
+ for(const gl of glints){
+  const tw=Math.max(0,Math.sin(t*gl.spd+gl.phase))**9;
+  if(tw>.24){const p=spinPoint(gl.x,gl.y,gl.z,ang);
+   ctx.globalAlpha=tw*.85*(p.z>=0?1:.5);flare(ctx,p.x,p.y,gl.r*1.4,'#f5fcff');}
+ }
+ ctx.globalAlpha=1;
+
+ // ribbons front
+ for(let i=0;i<3;i++){
+  if(progress[i]<=0)continue;
+  drawRibbon(i,progress[i],ang,true);
+  if(progress[i]<1){
+   const list=wire[i],tip=list[Math.round((1-progress[i])*(list.length-1))];
+   const p=spinPoint(tip.x,tip.y,tip.z,ang);
+   if(tip.z>=0){wash(ctx,p.x,p.y,8,[[0,'#fff9e6df'],[1,'#daedff00']]);flare(ctx,p.x,p.y,4,'#ffffff')}
+  }
+ }
+
+ // couriers
+ if(t<8)couriers(t,ang);
+
+ // heart —— 粒子爱心
+ const appear=sm((t-9.2)/.87);
+ if(appear>0)drawHeart(ang,clock,appear);
+
+ ctx.restore();
+
+ // snow
+ const count=many?220:85;
+ for(let i=0;i<count;i++){
+  const sn=snowflakes[i];
+  const f=(sn.y+t*(.014+sn.d*.035))%1;
+  const x=sn.x*W+Math.sin(t*.34+sn.p+f*3)*9*S;
+  const y=f*H;
+  const baseR=(.6+sn.d*sn.d*3.4)*S;
+  const alpha=(.18+sn.d*.5)*clamp(f*16)*clamp((1-f)*17);
+  if(alpha<=.01)continue;
+  if(baseR<2.2){ctx.globalAlpha=alpha;ctx.beginPath();ctx.arc(x,y,Math.max(.35,baseR*.5),0,TAU);ctx.fillStyle='#dfeafc';ctx.fill();continue}
+  ctx.save();ctx.globalAlpha=alpha;ctx.translate(x,y);ctx.rotate(sn.rot+t*sn.spin);
+  const size=baseR*2.4;
+  if(sn.d>.9){ctx.globalAlpha=alpha*.5;ctx.drawImage(snowSprite,-size*1.7,-size*1.7,size*3.4,size*3.4);ctx.globalAlpha=alpha}
+  ctx.drawImage(snowSprite,-size,-size,size*2,size*2);
+  ctx.restore();
+ }
+ ctx.globalAlpha=1;
+ if(!motion.matches||manual)raf=requestAnimationFrame(draw);
+}
+
+function redraw(){
+ cancelAnimationFrame(raf);
+ if(!snowSprite)makeSnowSprite();
+ setup();setCode();start=performance.now();draw(start);
+}
+document.querySelector('#replay').onclick=()=>{manual=true;start=performance.now();cancelAnimationFrame(raf);draw(start)};
+document.querySelector('#snow').onclick=e=>{many=!many;e.currentTarget.setAttribute('aria-pressed',String(many));cancelAnimationFrame(raf);manual=true;draw(performance.now())};
+new ResizeObserver(()=>{clearTimeout(redraw._t);redraw._t=setTimeout(redraw,120)}).observe(canvas);
+motion.addEventListener('change',()=>{manual=false;redraw()});
+document.addEventListener('visibilitychange',()=>{cancelAnimationFrame(raf);if(!document.hidden)draw(performance.now())});
+redraw();
+</script></html>
